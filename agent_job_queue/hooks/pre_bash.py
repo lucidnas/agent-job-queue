@@ -38,7 +38,7 @@ if not hit and re.search(r"\bffmpeg\b", cmd):
         hit = "an ffmpeg video encode"
 if not hit:
     sys.exit(0)
-msg = (f"This looks like {hit}, which must go through the machine queue `aq` (agent-job-queue: one project at a time, work in chunks). "
+msg = (f"This looks like {hit}, which must go through the machine queue `aq` (agent-job-queue: up to 3 projects at a time, work in chunks). "
        f"Run `aq status` first, then wrap it: `aq run -p <project> -n \"<what>\" -w <4 render/TTS | 2 whisper/encode | 1 light> -- <command>`. "
        "Split long jobs into chunks of a few minutes. If this really is a tiny job, add `# aq-skip` to the command.")
 print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": msg}}))

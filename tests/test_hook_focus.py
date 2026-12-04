@@ -127,5 +127,15 @@ def test_only_owner_switches_focus(tmp_path):
     assert decision(tmp_path, {"tool_name": "Write", "tool_input": {"file_path": str(tmp_path / "state/focus.json")}}) == "deny"
 
 
+def test_three_focus_projects(tmp_path):
+    for n in ("a", "b", "c", "d"): (tmp_path / n).mkdir(exist_ok=True); aq(tmp_path, "project", "add", n, "--path", str(tmp_path / n))
+    for n in ("a", "b", "c"): aq(tmp_path, "focus", n)
+    for n in ("a", "b", "c"): assert not denied(tmp_path, edit(tmp_path / n / "x.py"))
+    assert denied(tmp_path, edit(tmp_path / "d/x.py"))
+    bash = lambda c: {"tool_name": "Bash", "tool_input": {"command": c}, "cwd": "/"}
+    assert not denied(tmp_path, bash("aq focus " + "b"))            # already in the focus: only reorders
+    assert denied(tmp_path, bash("aq focus " + "d --by owner"))     # adding a project stays owner-only
+
+
 def test_idea_to_inbox_by_name(tmp_path):
     aq(tmp_path, "idea", "-p", "inbox", "x")

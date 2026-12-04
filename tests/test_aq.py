@@ -18,6 +18,7 @@ def start(tmp, project, name, weight, secs, log):
 
 def test_fifo_and_project_lock(tmp_path):
     log = tmp_path / "log"
+    subprocess.run(AQ + ["max-projects", "1"], env=env(tmp_path), check=True, capture_output=True)
     a = start(tmp_path, "A", "a1", 1, 2, log); time.sleep(0.5)
     b = start(tmp_path, "B", "b1", 1, 1, log); time.sleep(0.5)
     c = start(tmp_path, "A", "a2", 1, 1, log)
@@ -25,6 +26,18 @@ def test_fifo_and_project_lock(tmp_path):
     seq = log.read_text().split()
     # b1 (other project) must not overlap a1; a2 waits behind b1 (strict FIFO)
     assert seq == ["a1+", "a1-", "b1+", "b1-", "a2+", "a2-"]
+
+
+def test_projects_run_together_up_to_max(tmp_path):
+    log = tmp_path / "log"
+    a = start(tmp_path, "A", "a1", 1, 3, log); time.sleep(0.5)
+    b = start(tmp_path, "B", "b1", 1, 3, log); time.sleep(0.5)
+    c = start(tmp_path, "C", "c1", 1, 3, log); time.sleep(0.5)
+    d = start(tmp_path, "D", "d1", 1, 1, log)
+    for p in (a, b, c, d): assert p.wait(timeout=60) == 0
+    seq = log.read_text().split()
+    assert sorted(seq[:3]) == ["a1+", "b1+", "c1+"]   # default max-projects 3: three projects overlap
+    assert seq.index("d1+") > seq.index("a1-")         # the fourth project waits for one to finish
 
 
 def test_weights_share_capacity(tmp_path):

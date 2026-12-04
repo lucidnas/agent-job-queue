@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- Up to 3 projects at once (owner, 2026-12-03). Jobs from up to `max_projects` projects run side by side (capacity still limits the load), and the focus holds up to that many projects. Adding a fourth drops the oldest back to queued.
+- `aq max-projects [N]` shows or sets the limit (default 3); `aq unfocus <project>` takes one out of the focus.
+- Adding a project to the focus is still owner-only; the edit guard allows any project in the focus.
+- Old single-project focus files still read correctly.
+- Lowering `max-projects` trims the focus to the newest N projects right away.
+
 ## 0.3.1
 
 - Focus guard checks every path a shell command would write to, not only its folder.

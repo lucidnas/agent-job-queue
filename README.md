@@ -51,7 +51,7 @@ aq capacity 4        # total capacity (default 4)
 ### Rules
 
 - **Strict first-in-first-out order:** jobs start in the order they arrive.
-- **One project at a time:** a job won't start while another project's job is running. The project is the git top-level folder, or `-p`. Two projects rendering at once is exactly what overloads a machine.
+- **Up to 3 projects at a time:** a job won't start while jobs from 3 other projects are running (`aq max-projects N` changes the limit; 1 gives the old one-project rule). The project is the git top-level folder, or `-p`. The capacity below still caps the total load, so two exclusive renders never run together.
 - **Weights:** every job has a weight, and running jobs share a capacity of 4:
 
   | Weight | What it's for |
@@ -97,14 +97,14 @@ Mark a deliberate one-off with `# aq-skip`. Add your own patterns in `~/.agent-j
 
 Undo everything with `aq install --uninstall claude`.
 
-## One focus project (the control plane)
+## Focus projects (the control plane)
 
-Agents make starting new work free, so ideas pile up as half-finished projects. `aq` keeps **one project in focus** and queues the rest.
+Agents make starting new work free, so ideas pile up as half-finished projects. `aq` keeps **up to 3 projects in focus** (the same `max-projects` limit) and queues the rest. Focusing a fourth drops the oldest back to queued; `aq unfocus <project>` takes one out.
 
 ```bash
 aq project add video-app --path ~/code/video-app --path "/Volumes/SSD/video-app" --goal "ship v1" --priority 5
 aq project scan ~/code             # suggests git repos to register (never registers by itself)
-aq focus video-app                 # the one project agents work on
+aq focus video-app                 # add a project to the focus (agents may work on any focus project)
 aq idea -p podcast "try a cold open"   # a new idea goes in that project's inbox, not into a new chat
 aq idea "something for later"      # no project yet: goes to the shared inbox
 aq wait "render chunk 4/12"        # the focus is waiting: agents may pick up the next queued project
@@ -157,7 +157,7 @@ Config lives in `~/.agent-job-queue/config.json`: `ssd_path`, `backup.remote`, `
 - **[block/agent-task-queue](https://github.com/block/agent-task-queue)** solves the same problem with an MCP-first design: agents call a `run_task` tool, with named and hierarchical queues, bounded progress updates and a desktop sidecar. If your agents live in MCP, look at it.
 - **agent-job-queue** is CLI-first instead:
   - wrap any command, so any agent, script or cron job can use it;
-  - one project at a time with weights;
+  - up to 3 projects at a time with weights;
   - live machine CPU and memory split between queued work and everything else;
   - agents join automatically through session-start context, rule files and optional blocking.
 - **General queues:** [pueue](https://github.com/Nukesor/pueue), [task-spooler](https://viric.name/soft/ts/), GNU parallel's `sem` and [nq](https://github.com/leahneukirchen/nq) are good general-purpose queues, but don't know about agents or projects.

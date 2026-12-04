@@ -100,8 +100,8 @@ focus_file = os.path.realpath(str(projects.FOCUS))
 if tool == "Bash":
     cmd = ti.get("command", "") or ""
     m = FOCUS_SWITCH.search(cmd)
-    if m and m.group(1) != focus["project"]:
-        block(f'This would switch the focus project from {focus["project"] or "none"} to {m.group(1)}.')
+    if m and m.group(1) not in focus["projects"]:
+        block(f'This would add {m.group(1)} to the focus projects ({", ".join(focus["projects"]) or "none"}).')
     if "focus.json" in cmd and not read_only(cmd):
         block("This command touches aq's focus.json.")
     if read_only(cmd): sys.exit(0)
@@ -114,15 +114,15 @@ else:
     targets = [t]
 
 # --- 1. edits stay in the focus project ---
-if not focus["project"] or focus["waiting_on"]:
+if not focus["projects"] or focus["waiting_on"]:
     sys.exit(0)
 try:
-    hit = next((p for p in (projects.match_path(x) for x in targets) if p and p not in (focus["project"], "inbox")), None)
+    hit = next((p for p in (projects.match_path(x) for x in targets) if p and p not in focus["projects"] + ["inbox"]), None)
 except Exception:
     sys.exit(0)
 if not hit:
     sys.exit(0)
-msg = (f'The focus project is {focus["project"]}, and this touches {hit}. Don\'t work on {hit} now: add it with '
+msg = (f'The focus projects are {", ".join(focus["projects"])}, and this touches {hit}. Don\'t work on {hit} now: add it with '
        f'`aq idea -p {hit} "<what>"`. If the focus is waiting on something, run `aq wait "<what>"` first. '
-       f'To switch projects, ask the owner to type `!aq focus {hit} --by owner`.')
+       f'To add it to the focus, ask the owner to type `!aq focus {hit} --by owner`.')
 print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": msg}}))

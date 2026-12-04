@@ -9,9 +9,10 @@ start renders, encodes and local models at once and the machine falls over. aq m
   aq install [claude] [rules] [--block] [--uninstall]
                                     make agents aware of aq (session-start context + rule files); --block is opt-in
   aq capacity [N]                   show or set the total capacity (default 4)
+  aq max-projects [N]               show or set how many projects may run jobs / be in focus at once (default 3)
 
   aq project add|ls|show|state|scan register projects (paths, goal, priority)
-  aq focus [P] / wait "<what>" / resume / next      the one focus project, and when switching is allowed
+  aq focus [P] / unfocus P / wait "<what>" / resume / next   the focus projects (up to max-projects), and when switching is allowed
   aq idea "<text>" [-p P]           queue an idea for a project instead of starting it
   aq board [--json]                 focus, queue, ideas, warnings, last backup
   aq guard [-p P] [--fix]           git repo, uncommitted/unpushed, media on the Mac, disk space
@@ -19,8 +20,8 @@ start renders, encodes and local models at once and the machine falls over. aq m
   aq --version
 
 Rules:
-  - One project at a time: a job starts only when no job from another project is running
-    (project = git top-level folder of the current directory unless -p is given).
+  - Up to 3 projects at a time (`aq max-projects N` changes it): a job starts only while jobs from fewer than
+    that many other projects are running (project = git top-level folder of the current directory unless -p is given).
   - Chunks: split big work into many short aq jobs (a few minutes each), so the queue can interleave.
   - Weights against capacity 4: 4 exclusive (renders, local TTS), 2 heavy (Whisper, long encodes), 1 light.
 
@@ -169,6 +170,13 @@ def status(a):
         pass
 
 
+def max_projects(a):
+    if a.n is None: print(conf()["max_projects"]); return
+    if a.n < 1: sys.exit("aq max-projects: must be at least 1")
+    with locked(): c = conf(); c["max_projects"] = a.n; write_conf(c)
+    print("max-projects", a.n)
+
+
 def capacity(a):
     if a.n is None: print(conf()["capacity"]); return
     with locked(): c = conf(); c["capacity"] = a.n; write_conf(c)
@@ -199,7 +207,7 @@ def run(a):
                 used = sum(x["weight"] for x in js if x["state"] == "running")
                 waiting = [x for x in js if x["state"] == "waiting"]
                 other = {x.get("project") for x in js if x["state"] == "running"} - {j["project"]}
-                if waiting and waiting[0]["id"] == j["id"] and used + a.weight <= cap and not other:
+                if waiting and waiting[0]["id"] == j["id"] and used + a.weight <= cap and len(other) < max(1, conf()["max_projects"]):
                     j["state"] = "running"; j["started"] = time.time(); save(j); break
             if not told:
                 ahead = [x["name"] for x in js if x["id"] != j["id"] and (x["state"] == "running" or x["enqueued"] < j["enqueued"])]
@@ -222,9 +230,9 @@ RULE_START, RULE_END = "<!-- agent-job-queue:start -->", "<!-- agent-job-queue:e
 RULE = RULE_START + """
 ## Machine queue: `aq` (agent-job-queue, all agents)
 - Heavy local work on this machine (renders, video encodes, local Whisper/TTS models, Blender, big builds) runs ONLY through `aq run -p <project> -n "<name>" -w <4 exclusive | 2 heavy | 1 light> -- <command>`.
-- Run `aq status` first. One project runs at a time. Split long jobs into chunks of a few minutes, each its own `aq run`.
+- Run `aq status` first. Up to 3 projects run at a time. Split long jobs into chunks of a few minutes, each its own `aq run`.
 - Long waits: run it in the background and wait for it to exit; don't poll.
-- One focus project (`aq board`). New ideas or requests for other projects go in `aq idea -p <project> "<text>"`, not into new work. Switch only while the focus is waiting (`aq wait "<what>"`) or when the owner says so (only the owner runs `aq focus <project>`; agents can't).
+- Up to 3 focus projects (`aq board`). New ideas or requests for other projects go in `aq idea -p <project> "<text>"`, not into new work. Switch only while the focus is waiting (`aq wait "<what>"`) or when the owner says so (only the owner runs `aq focus <project>`; agents can't).
 - Before finishing a task, run `aq guard -p <project>` and commit and push.
 """ + RULE_END
 HERE = Path(__file__).resolve().parent  # package dir; hooks/ ships inside it
@@ -331,7 +339,11 @@ def focus_cmd(a):
     P = _pj()
     if not a.name:
         f = P.get_focus(); print(json.dumps(f) if a.json else P.render_board(P.board_data(warnings=False)).splitlines()[0]); return
-    f = P.set_focus(a.name, a.by); print("focus", f["project"], "(set by", f["set_by"] + ")")
+    f = P.set_focus(a.name, a.by); print("focus", ", ".join(f["projects"]), "(set by", f["set_by"] + ")")
+
+
+def unfocus_cmd(a):
+    f = _pj().unfocus(a.name); print("focus", ", ".join(f["projects"]) or "none")
 
 
 def wait_cmd(a): f = _pj().wait(" ".join(a.what)); print("focus", f["project"], "waiting on", f["waiting_on"])
@@ -415,7 +427,9 @@ x = pp.add_parser("ls"); x.add_argument("--json", action="store_true")
 x = pp.add_parser("show"); x.add_argument("name")
 x = pp.add_parser("state"); x.add_argument("name"); x.add_argument("state", choices=["active", "queued", "parked", "done"])
 x = pp.add_parser("scan", help="suggest git repos to register (never registers)"); x.add_argument("dirs", nargs="+")
-x = sp.add_parser("focus", help="show or switch the focus project"); x.add_argument("name", nargs="?"); x.add_argument("--by"); x.add_argument("--json", action="store_true"); x.set_defaults(f=focus_cmd)
+x = sp.add_parser("focus", help="show the focus projects, or add one (the oldest drops off past max-projects)"); x.add_argument("name", nargs="?"); x.add_argument("--by"); x.add_argument("--json", action="store_true"); x.set_defaults(f=focus_cmd)
+x = sp.add_parser("unfocus", help="take a project out of the focus"); x.add_argument("name"); x.set_defaults(f=unfocus_cmd)
+c = sp.add_parser("max-projects", help="show or set how many projects may run at once (default 3)"); c.add_argument("n", nargs="?", type=int); c.set_defaults(f=max_projects)
 x = sp.add_parser("wait", help="mark the focus as waiting (allows working on another project)"); x.add_argument("what", nargs="+"); x.set_defaults(f=wait_cmd)
 x = sp.add_parser("resume", help="the focus is no longer waiting"); x.set_defaults(f=resume_cmd)
 x = sp.add_parser("idea", help="add an idea to a project's inbox (or list it)"); x.add_argument("text", nargs="*"); x.add_argument("-p", "--project"); x.add_argument("--by"); x.add_argument("--done", type=int, metavar="N", help="remove idea N"); x.set_defaults(f=idea_cmd)

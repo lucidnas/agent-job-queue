@@ -1,7 +1,7 @@
-"""Projects, the one focus project, idea inboxes and the board.
+"""Projects, the focus projects (up to max_projects, default 3), idea inboxes and the board.
 
   ~/.agent-job-queue/projects/<name>.json   one file per project
-  ~/.agent-job-queue/focus.json             {project, waiting_on, since, set_by}
+  ~/.agent-job-queue/focus.json             {projects, project, waiting_on, since, set_by}
   ~/.agent-job-queue/focus.log              one JSON line per focus switch
 """
 import json, os, re, sys, time
@@ -84,26 +84,49 @@ def match_path(path):
 
 # ---------- focus ----------
 
+def _max():
+    from .state import conf
+    return max(1, int(conf().get("max_projects", 3)))
+
+
 def get_focus():
+    """{project (most recent), projects (up to max_projects, most recent first), waiting_on, since, set_by}.
+    Old focus files with only "project" still read correctly."""
     try: f = json.loads(FOCUS.read_text())
     except Exception: f = {}
-    return {"project": f.get("project"), "waiting_on": f.get("waiting_on"), "since": f.get("since"), "set_by": f.get("set_by")}
+    ps = [x for x in (f.get("projects") or ([f["project"]] if f.get("project") else [])) if x][:_max()]
+    return {"project": ps[0] if ps else None, "projects": ps, "waiting_on": f.get("waiting_on"), "since": f.get("since"), "set_by": f.get("set_by")}
 
 
-def _write_focus(f): HOME.mkdir(parents=True, exist_ok=True); FOCUS.write_text(json.dumps(f))
+def _write_focus(f):
+    HOME.mkdir(parents=True, exist_ok=True)
+    f = dict(f); f["project"] = f["projects"][0] if f.get("projects") else None; FOCUS.write_text(json.dumps(f))
 
 
 def set_focus(name, by=None):
+    """Add a project to the focus (or move it to the front). Past max_projects the oldest drops back to queued."""
     with locked():
         new = need(name); old = get_focus()
-        if old["project"] and old["project"] != name:
-            o = load(old["project"])
+        ps = [name] + [x for x in old["projects"] if x != name]
+        for gone in ps[_max():]:
+            o = load(gone)
             if o and o["state"] == "active": o["state"] = "queued"; save_project(o)
+        ps = ps[:_max()]
         new["state"] = "active"; new["last_touched"] = time.time(); save_project(new)
-        f = {"project": name, "waiting_on": None, "since": time.time(), "set_by": who(by)}; _write_focus(f)
+        f = {"projects": ps, "waiting_on": None, "since": time.time(), "set_by": who(by)}; _write_focus(f)
         with open(FOCUS_LOG, "a") as log:
-            log.write(json.dumps({"t": f["since"], "from": old["project"], "to": name, "by": f["set_by"]}) + "\n")
-    return f
+            log.write(json.dumps({"t": f["since"], "from": old["project"], "to": name, "by": f["set_by"], "focus": ps}) + "\n")
+    return get_focus()
+
+
+def unfocus(name):
+    with locked():
+        f = get_focus()
+        if name not in f["projects"]: raise ValueError(f"{name} is not in the focus ({', '.join(f['projects']) or 'none'})")
+        f["projects"] = [x for x in f["projects"] if x != name]; _write_focus(f)
+        o = load(name)
+        if o and o["state"] == "active": o["state"] = "queued"; save_project(o)
+    return get_focus()
 
 
 def wait(what):
@@ -145,7 +168,7 @@ def next_up():
     f = get_focus()
     if f["project"] and not f["waiting_on"]:
         return {"project": f["project"], "why": "the focus project"}
-    cands = [p for p in all_projects() if p["name"] != f["project"] and p["state"] == "queued" and p["inbox"]]
+    cands = [p for p in all_projects() if p["name"] not in f["projects"] and p["state"] == "queued" and p["inbox"]]
     cands.sort(key=lambda p: (-p.get("priority", 0), p["inbox"][0]["t"]))
     if cands:
         return {"project": cands[0]["name"], "why": f"focus is waiting on {f['waiting_on']}; top queued project with ideas"}
@@ -165,7 +188,7 @@ def board_data(warnings=True, quick=False):
     try: last = json.loads(FOCUS_LOG.read_text().splitlines()[-1])
     except Exception: pass
     order = {s: i for i, s in enumerate(STATES)}
-    ps = sorted(all_projects(), key=lambda p: (p["name"] != f["project"], order.get(p["state"], 9), -p.get("priority", 0), p["name"]))
+    ps = sorted(all_projects(), key=lambda p: (p["name"] not in f["projects"], order.get(p["state"], 9), -p.get("priority", 0), p["name"]))
     try: b = json.loads(BACKUP_STATE.read_text())
     except Exception: b = {}
     w = []
@@ -185,15 +208,15 @@ def board_data(warnings=True, quick=False):
 def render_board(d):
     f = d["focus"]
     if not f["project"]: head = "FOCUS none (aq focus <project>)"
-    elif f["waiting_on"]: head = f"FOCUS {f['project']} (waiting on {f['waiting_on']} for {_age(f['since'])})"
-    else: head = f"FOCUS {f['project']}"
+    elif f["waiting_on"]: head = f"FOCUS {', '.join(f['projects'])} (waiting on {f['waiting_on']} for {_age(f['since'])})"
+    else: head = f"FOCUS {', '.join(f['projects'])}"
     lines = [head]
     if d["last_switch"]:
         s = d["last_switch"]; lines.append(f"  last switch {_age(s['t'])} ago: {s['from'] or '-'} -> {s['to']} by {s['by']}")
     if d["projects"]:
         lines.append("PROJECTS")
         for p in d["projects"]:
-            mark = "*" if p["name"] == f["project"] else " "
+            mark = "*" if p["name"] in f["projects"] else " "
             lines.append(f" {mark} {p['name']:<18} {p['state']:<7} p{p['priority']:<2} ideas {p['inbox_count']:<3} {p['goal'][:50]}")
     b = d["backup"]
     lines.append("BACKUP " + (f"last success {_age(b['last_success'])} ago" if b["last_success"] else "never run (aq install backup)"))

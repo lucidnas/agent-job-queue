@@ -9,7 +9,7 @@ JOBS = HOME / "jobs"; LOCK = HOME / "state.lock"; CONF = HOME / "config.json"
 def conf():
     try: c = json.loads(CONF.read_text())
     except Exception: c = {}
-    c.setdefault("capacity", 4); return c
+    c.setdefault("capacity", 4); c.setdefault("max_projects", 3); return c
 
 
 def write_conf(c): HOME.mkdir(parents=True, exist_ok=True); CONF.write_text(json.dumps(c, indent=2))

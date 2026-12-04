@@ -63,7 +63,7 @@ def test_run_uses_registered_project(tmp_path):
 
 def test_focus_switch_logs(tmp_path, P):
     P.add("a", [str(tmp_path)]); P.add("b", [str(tmp_path / "b")])
-    aq(tmp_path, "focus", "a"); aq(tmp_path, "focus", "b", "--by", "s1")
+    aq(tmp_path, "max-projects", "1"); aq(tmp_path, "focus", "a"); aq(tmp_path, "focus", "b", "--by", "s1")
     assert P.load("a")["state"] == "queued" and P.load("b")["state"] == "active"
     last = json.loads((tmp_path / "state/focus.log").read_text().splitlines()[-1])
     assert (last["from"], last["to"], last["by"]) == ("a", "b", "s1")
@@ -124,4 +124,34 @@ def test_session_start_includes_board(tmp_path):
     e = env(tmp_path, PATH=f"{b}:{os.environ['PATH']}")
     out = subprocess.run(["sh", str(ROOT / "agent_job_queue/hooks/session_start.sh")], env=e, capture_output=True, text=True, check=True).stdout
     ctx = json.loads(out)["hookSpecificOutput"]["additionalContext"]
-    assert "FOCUS" in ctx and "Work only on the focus project; put other requests in with aq idea" in ctx
+    assert "FOCUS" in ctx and "Work only on the focus projects (up to 3); put other requests in with aq idea" in ctx
+
+
+def test_focus_holds_three_and_drops_oldest(tmp_path, P):
+    for n in ("a", "b", "c", "d"): P.add(n, [str(tmp_path / n)])
+    for n in ("a", "b", "c"): aq(tmp_path, "focus", n)
+    assert P.get_focus()["projects"] == ["c", "b", "a"]
+    aq(tmp_path, "focus", "b"); assert P.get_focus()["projects"] == ["b", "c", "a"]
+    aq(tmp_path, "focus", "d"); f = P.get_focus()
+    assert f["projects"] == ["d", "b", "c"] and f["project"] == "d"
+    assert P.load("a")["state"] == "queued" and P.load("d")["state"] == "active"
+    aq(tmp_path, "unfocus", "b"); assert P.get_focus()["projects"] == ["d", "c"]
+
+
+def test_old_single_focus_file_still_reads(tmp_path, P):
+    (tmp_path / "state").mkdir(parents=True, exist_ok=True)
+    P.FOCUS.write_text(json.dumps({"project": "a", "waiting_on": None}))
+    f = P.get_focus(); assert f["project"] == "a" and f["projects"] == ["a"]
+
+
+def test_max_projects_setting(tmp_path, P):
+    for n in ("a", "b"): P.add(n, [str(tmp_path / n)])
+    aq(tmp_path, "max-projects", "1"); aq(tmp_path, "focus", "a"); aq(tmp_path, "focus", "b")
+    assert P.get_focus()["projects"] == ["b"]
+
+
+def test_lowering_max_projects_trims_focus(tmp_path, P):
+    for n in ("a", "b", "c"): P.add(n, [str(tmp_path / n)])
+    for n in ("a", "b", "c"): aq(tmp_path, "focus", n)
+    aq(tmp_path, "max-projects", "2")
+    assert P.get_focus()["projects"] == ["c", "b"]
