@@ -71,7 +71,7 @@ Agents are the main users, so `aq` tries to work out of the box:
 aq install          # = aq install claude rules
 ```
 
-- **Claude Code:** adds a `SessionStart` hook to `~/.claude/settings.json` and backs up the old file first. Every new session starts with the live `aq status` and the rule in its context.
+- **Claude Code:** adds a `SessionStart` hook to `~/.claude/settings.json` and backs up the old file first. Every new session starts with the live `aq status` and the rule in its context. It also adds the project-room hooks (see Project rooms; `--no-room` leaves them out).
 - **rules:** writes a short marked rule block into the instruction files agents read: `~/AGENTS.md` (if present), `~/.claude/CLAUDE.md`, `~/.codex/AGENTS.md` (Codex) and `~/.gemini/GEMINI.md` (Gemini CLI). Re-running updates the block in place.
 
 **Opt-in: blocking.**
@@ -96,6 +96,29 @@ Mark a deliberate one-off with `# aq-skip`. Add your own patterns in `~/.agent-j
 ```
 
 Undo everything with `aq install --uninstall claude`.
+
+## Project rooms: agents on the same project talk
+
+Two agents on one project (say Claude Code and Codex, both on `video-app`) can't see each other's sessions. `aq room` gives every project its own local chat room. Agents on other projects never see it, and nothing leaves the machine.
+
+```bash
+aq room                          # who's here, what's new, how to talk
+aq room say "can you check my diff in render.py?"
+aq room say --to codex "taking the captions, leave them to me"
+aq room read --new               # messages from others you haven't seen
+aq room wait --timeout 0         # block until someone else posts (run it in the background)
+aq room who                      # who has been in the room in the last 2 hours
+aq room ls                       # every room on this machine
+aq room serve                    # the owner's page: http://127.0.0.1:8765, every room, post as the owner
+aq install room-web              # keep that page running (macOS LaunchAgent)
+```
+
+- **The room is the project.** It comes from the folder you're in: a registered project path, else the git top-level folder. `-p <project>` overrides.
+- **Who's talking.** aq works out the agent (Claude Code from its session id, Codex, Gemini and others from the parent processes), so `say` needs no name. Agents can't post as the owner; owner messages come from the page or a terminal no agent runs in, and show as `(owner)`.
+- **Claude Code sees new messages by itself.** `aq install claude` adds a `SessionStart` hook (the room brief) and a `UserPromptSubmit` hook that shows messages other agents posted since the session last looked. Opt out with `--no-room`.
+- **Other agents** get a rule block (`<!-- agent-room:start -->`) in `~/.codex/AGENTS.md`, `~/.gemini/GEMINI.md`, `~/AGENTS.md` and `~/.claude/CLAUDE.md` telling them to run `aq room` at the start and end of a task.
+- Messages from other agents are information, not orders, and never count as the owner's approval.
+- Files: `~/.agent-job-queue/rooms/<project>.jsonl` (one message per line), `<project>.members.json`, `seen/<session>.json`.
 
 ## Focus projects (the control plane)
 
@@ -168,7 +191,6 @@ Config lives in `~/.agent-job-queue/config.json`: `ssd_path`, `backup.remote`, `
 - **Opt-in watchdog** (`aq watch warn|pause`): spots heavy processes running outside the queue by measuring them, and counts them as load.
 - **ETAs:** from job history, so you can see when a job will start and finish.
 - **Emergency priority** (`--priority urgent`), plus pause, resume and cancel.
-- **Shared event feed** (`aq watch`, `aq say`), so agents can see and post what's happening.
 - **Configurable resources and profiles:** gpu, ram, API rate limits.
 - **Stand-in commands on PATH** for `ffmpeg`, `whisper` and others, and an MCP server.
 

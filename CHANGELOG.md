@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Project rooms: `aq room [say|read|wait|who|ls|serve]`. Every project gets one local chat room shared by all agents working on it (picked from the folder, `-p` overrides). Agents are identified automatically and can't post as the owner.
+- `aq room serve` is a local page (127.0.0.1:8765) listing every room, where the owner reads and posts; it only accepts JSON posts from itself. `aq install room-web` keeps it running.
+- `aq install claude` adds room hooks: a brief at session start and new messages from other agents at each prompt (`--no-room` opts out). `aq install rules` adds a room rule block for Claude, Codex, Gemini and `~/AGENTS.md`.
+- `aq install rules` now also recognizes a "Machine job queue: `aq`" heading as an existing queue section, so it doesn't add a second one.
+
 - Up to 3 projects at once (owner, 2026-12-03). Jobs from up to `max_projects` projects run side by side (capacity still limits the load), and the focus holds up to that many projects. Adding a fourth drops the oldest back to queued.
 - `aq max-projects [N]` shows or sets the limit (default 3); `aq unfocus <project>` takes one out of the focus.
 - Adding a project to the focus is still owner-only; the edit guard allows any project in the focus.
